@@ -776,6 +776,44 @@ def setup_line(email: str) -> str:
     return f"{len(found)} mailboxes: " + ", ".join(names) + "."
 
 
+def _moment(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+async def principal_busy(start: str, end: str, *, timeout: float = 10.0) -> bool | None:
+    """Whether anything on the principal's own connected calendars overlaps
+    ``start``–``end``: an advisory check when a meeting is booked
+    (``api/routes/decisions._book``). None when it can't tell: no principal,
+    Read my calendar off, nothing connected, or a read failed."""
+    from openexecutive.delegation import calendar
+    from openexecutive.delegation.gmail import gmail_for
+    from openexecutive.people.store import find_principal_person
+
+    person = find_principal_person()
+    email = normalize_email(getattr(person, "email", "") or "") if person is not None else ""
+    if not email or person is None or not calendar.enabled(person.id) or not accounts(email):
+        return None
+    first, last = _moment(start), _moment(end)
+    if first is None or last is None or last <= first:
+        return None
+    try:
+        events = await asyncio.wait_for(calendar.events_for(gmail_for(email), first, last), timeout=timeout)
+    except Exception:
+        logger.info("mailboxes: couldn't read the principal's calendars for a booking", exc_info=True)
+        return None
+    for event in events:
+        s, e = _moment(getattr(event, "start", "")), _moment(getattr(event, "end", ""))
+        if getattr(event, "all_day", False) or getattr(event, "response", "") == "declined" or s is None or e is None:
+            continue
+        if s < last and e > first:
+            return True
+    return False
+
+
 # --------------------------------------------------------------------------- #
 # Several mailboxes read as one
 # --------------------------------------------------------------------------- #

@@ -593,6 +593,17 @@ async def _book(
                 )
     except Exception:
         logger.debug("decisions/approve: conflict check skipped", exc_info=True)
+    # REMAP: and the principal's own connected calendars (Act as me), advisory too.
+    try:
+        from openexecutive.delegation import mailboxes
+
+        if await mailboxes.principal_busy(str(final_payload["start"]), str(final_payload["end"])):
+            logger.warning(
+                "decisions/approve: the principal's own calendar is busy for instance %d — proceeding anyway",
+                instance_id,
+            )
+    except Exception:
+        logger.debug("decisions/approve: own-calendar check skipped", exc_info=True)
 
     # Create the actual calendar event. Contacts on the invite only when the
     # principal is the one approving.

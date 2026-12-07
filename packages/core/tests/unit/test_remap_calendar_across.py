@@ -101,3 +101,37 @@ def test_with_one_mailbox_the_read_is_upstreams(tmp_path: Path, monkeypatch: pyt
                            scopes=["Calendars.ReadWrite"])
     own = DelegateOutlook(OWNER, path=only.path)
     assert mb.widen_calendar(own) is own and mb.widen_calendar(own, strict=True) is own
+
+
+# ── booking a meeting: the principal's own calendars, advisory ───────────────
+
+
+@pytest.fixture
+def principal(cals: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
+    from types import SimpleNamespace
+
+    from openexecutive.people import store as people_store
+
+    owner = SimpleNamespace(id=1, email=OWNER)
+    monkeypatch.setattr(people_store, "find_principal_person", lambda: owner)
+    monkeypatch.setattr(calendar, "enabled", lambda person_id: person_id == 1)
+    monkeypatch.setattr(gm, "gmail_for", lambda email: cals["own"])
+    return owner
+
+
+def test_a_booking_over_a_meeting_on_any_own_calendar_is_busy(cals: dict[str, Any], principal: Any) -> None:
+    cals["beta"].events = [_event("b1", "10:00", "11:00")]
+    busy = asyncio.run(mb.principal_busy("2026-12-08T10:30:00+00:00", "2026-12-08T11:30:00+00:00"))
+    assert busy is True
+    free = asyncio.run(mb.principal_busy("2026-12-08T11:00:00+00:00", "2026-12-08T12:00:00+00:00"))
+    assert free is False
+
+
+def test_a_booking_check_that_cant_tell_says_none(
+    cals: dict[str, Any], principal: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert asyncio.run(mb.principal_busy("not a time", "2026-12-08T12:00:00+00:00")) is None
+    cals["acme"].granted = cals["beta"].granted = False
+    assert asyncio.run(mb.principal_busy("2026-12-08T10:00:00+00:00", "2026-12-08T11:00:00+00:00")) is None
+    monkeypatch.setattr(calendar, "enabled", lambda person_id: False)  # Read my calendar off
+    assert asyncio.run(mb.principal_busy("2026-12-08T10:00:00+00:00", "2026-12-08T11:00:00+00:00")) is None
