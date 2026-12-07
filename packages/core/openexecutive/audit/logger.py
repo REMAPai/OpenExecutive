@@ -109,6 +109,7 @@ EVENT_TYPES: tuple[str, ...] = (
     "delegation_invite_answered",   # the person tapped Accept or Decline; it answered in their own calendar
     "delegation_invite_handled",    # Handle it for me accepted an invite on its own (no clash, a sender they know)
     "delegation_invite_dismissed",  # the person dismissed an invite card (nothing answered)
+    "delegation_mailboxes_changed",  # REMAP: a person added, reconnected, renamed, made default or removed one of their mailboxes
     "fact_retired",                 # the principal (or the teammate who recorded it) retired a standing fact from the Pulse page (memory/facts.py)
     "fact_reviewed",                # the principal approved or declined a proposed standing fact (a decision copied in from mail)
     "fact_confirmation",            # an emailed standing-fact change held, confirmed, cancelled or refused (integrations/fact_confirmation.py)

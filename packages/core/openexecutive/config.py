@@ -1518,6 +1518,12 @@ class Settings(BaseSettings):
         5, alias="DELEGATION_INBOX_POLL_MINUTES", ge=1, le=1440
     )
     delegation_classifier_model: str | None = Field(None, alias="DELEGATION_CLASSIFIER_MODEL")
+    # REMAP: where Settings' "Add Microsoft account" signs a mailbox in
+    # (delegation.ms_device_login): "organizations" (any work or school
+    # tenant, each one's admin consenting once), "common" to allow personal
+    # Outlook.com accounts too, or one tenant id. Not MS365_MCP_TENANT_ID,
+    # which may pin the Executive's own tenant.
+    delegation_ms_authority: str = Field("organizations", alias="DELEGATION_MS_AUTHORITY")
     # Workflows that send email as their creator (delegation.workflow_email,
     # oe__send_email_as_me): the most such emails a day per person, within
     # the drafts limit above. Past it the step is told to stop.
