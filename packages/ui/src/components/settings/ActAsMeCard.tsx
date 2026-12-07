@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import Icon from "@/components/Icon";
 import { Check, ReachCard, useReachSave } from "@/components/settings/ReachCard";
 import SettingsCard from "@/components/settings/SettingsCard";
+import MailboxesCard from "@/components/settings/MailboxesCard"; // REMAP: several own mailboxes
 import { LearnedSection } from "@/components/settings/TrainingCard";
 import { TrainingLine } from "@/components/settings/TrainingStep";
 import type { DelegationLoad } from "@/components/settings/useDelegation";
@@ -239,6 +240,7 @@ export default function ActAsMeCard({
             )
           }
         />
+        <MailboxesCard settings={settings} onSettings={setSettings} /> {/* REMAP: several own mailboxes */}
         {texts}
 
         {settings.calendar && (

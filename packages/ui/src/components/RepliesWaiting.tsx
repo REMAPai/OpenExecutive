@@ -40,6 +40,7 @@ import FeatureName from "@/components/FeatureName";
 import { SayBox, Section } from "@/components/briefing/CardTalk";
 import GoOnItsOwnOffer from "@/components/briefing/GoOnItsOwnOffer";
 import NextTimeTick from "@/components/NextTimeTick";
+import { cardAccountLine } from "@/lib/mailboxes"; // REMAP: several own mailboxes
 
 // Home: the replies the Executive wrote as you for mail that needs you
 // (Delegate → Act as me → Draft replies to my inbox), shown as cards in
@@ -689,6 +690,8 @@ export function ReplyCardItem({
           <span className="mt-1 block text-sm text-fg-muted break-words">
             {toLine}
             {card.sender_verified ? "" : " · Address not verified"}
+            {cardAccountLine(card.account_label, card.account_address) &&
+              ` · ${cardAccountLine(card.account_label, card.account_address)}`}
           </span>
         </span>
         {expanded && <span className="shrink-0 pt-0.5 text-sm font-medium text-accent">Close</span>}

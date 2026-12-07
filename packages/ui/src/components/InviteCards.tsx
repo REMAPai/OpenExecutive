@@ -8,6 +8,7 @@ import NextTimeTick from "@/components/NextTimeTick";
 import { answerInviteCard, dismissInviteCard, getInviteCards, type InviteCard } from "@/lib/api";
 import { answeredLine, clashLine, inviteNextTimeLabel } from "@/lib/inviteCards";
 import { relationLabel } from "@/lib/replyCards";
+import { cardAccountLine } from "@/lib/mailboxes"; // REMAP: several own mailboxes
 import { formatRelativeTime } from "@/lib/relativeTime";
 
 // Home: meeting invites from people you know (Act as me, with Read my
@@ -106,6 +107,8 @@ export function InviteCardItem({
           {" · from "}
           {card.from_name || card.from_email}
           {relation ? ` (${relation})` : ""}
+          {cardAccountLine(card.account_label, card.account_address) &&
+            ` · ${cardAccountLine(card.account_label, card.account_address)}`}
         </span>
       </p>
       {clash && (

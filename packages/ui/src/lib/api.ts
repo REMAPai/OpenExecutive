@@ -7,6 +7,7 @@ import type { DirectoryListing, DirectoryOption } from "@/lib/chatDirectory";
 import type { HistoryNote, HistoryState } from "@/lib/history";
 import type { NotificationSettings, NotificationSettingsUpdate } from "@/lib/notifications";
 import type { SetupStatus } from "@/lib/setupStatus";
+import type { ConnectStatus, MailboxAccount } from "@/lib/mailboxes"; // REMAP: several own mailboxes
 
 const API_BASE = "/api/backend";
 
@@ -2437,6 +2438,8 @@ export interface DelegationSettings {
   // The owner's "Let team members use Act as me", while the install allows
   // it; null (or absent) for everyone else.
   team?: DelegationTeam | null;
+  // REMAP: every mailbox of theirs, the default first (absent on upstream).
+  mailboxes?: MailboxAccount[];
 }
 
 // Each team member's use, as the owner sees it: counts only, never what they
@@ -2641,6 +2644,9 @@ export interface ReplyCard {
   executive_name?: string;
   // Undo can take back the last change you asked for (undoReplyChange).
   can_undo?: boolean;
+  // REMAP: the mailbox it came to, with several ("" with one).
+  account_label?: string;
+  account_address?: string;
 }
 
 // One thing a reply leaves you to decide (GET /delegation/replies).
@@ -2714,6 +2720,57 @@ export async function getDelegation(signal?: AbortSignal): Promise<DelegationSet
   if (res.status === 403 || res.status === 404) return null;
   if (!res.ok) throw await delegationError(res, "Couldn't load As you.");
   return res.json();
+}
+
+// REMAP: the caller's own mailboxes (api/routes/mailboxes.py).
+export type { ConnectStatus, MailboxAccount } from "@/lib/mailboxes";
+
+/** Start a Microsoft sign-in for one more mailbox (or `account_id` again). */
+export async function startMailboxConnect(body: {
+  label?: string;
+  calendar?: boolean;
+  account_id?: string;
+}): Promise<ConnectStatus> {
+  const res = await fetch(`${API_BASE}/delegation/mailboxes/connect`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw await delegationError(res, "Couldn't start the sign-in.");
+  return res.json();
+}
+
+export async function getMailboxConnect(signal?: AbortSignal): Promise<ConnectStatus> {
+  const res = await fetch(`${API_BASE}/delegation/mailboxes/connect`, { signal, cache: "no-store" });
+  if (!res.ok) throw await delegationError(res, "Couldn't check the sign-in.");
+  return res.json();
+}
+
+export async function cancelMailboxConnect(): Promise<void> {
+  const res = await fetch(`${API_BASE}/delegation/mailboxes/connect`, { method: "DELETE" });
+  if (!res.ok) throw await delegationError(res, "Couldn't cancel the sign-in.");
+}
+
+async function mailboxChange(path: string, init: RequestInit, fallback: string): Promise<DelegationSettings> {
+  const res = await fetch(`${API_BASE}/delegation/mailboxes/${path}`, init);
+  if (!res.ok) throw await delegationError(res, fallback);
+  return res.json();
+}
+
+export function setDefaultMailbox(id: string): Promise<DelegationSettings> {
+  return mailboxChange(`${encodeURIComponent(id)}/default`, { method: "PUT" }, "Couldn't make it the default.");
+}
+
+export function renameMailbox(id: string, label: string): Promise<DelegationSettings> {
+  return mailboxChange(
+    `${encodeURIComponent(id)}/label`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label }) },
+    "Couldn't rename it.",
+  );
+}
+
+export function removeMailbox(id: string): Promise<DelegationSettings> {
+  return mailboxChange(encodeURIComponent(id), { method: "DELETE" }, "Couldn't remove it.");
 }
 
 // ---------------------------------------------------------------------------
@@ -3459,6 +3516,9 @@ export interface InviteCard {
   // Why it waited for you instead of accepting ("" when nothing held it).
   waited_because: string;
   connect_command: string;
+  // REMAP: the mailbox it came to, with several ("" with one).
+  account_label?: string;
+  account_address?: string;
 }
 
 // null when this viewer has none to see (403) or the backend predates them (404).
