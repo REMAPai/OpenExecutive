@@ -323,7 +323,10 @@ async def creator_mailbox(*, mailbox: Any) -> tuple[Any, str, Any] | str:
         return _error("I can't tell whose mailbox this is.")
     email = normalize_email(person.email)
     try:
-        client = mailbox if mailbox is not None else gmail_for(email)
+        # REMAP: a workflow writes from its creator's default mailbox (delegation.mailboxes).
+        from openexecutive.delegation import mailboxes
+
+        client = mailbox if mailbox is not None else mailboxes.default_client(email) or gmail_for(email)
     except Exception:
         logger.warning("workflow email: couldn't open the mailbox", exc_info=True)
         return _error("Couldn't open their mailbox just now." + _FALL_BACK)

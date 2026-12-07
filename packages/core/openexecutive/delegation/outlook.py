@@ -176,13 +176,16 @@ def _id_of(version: str) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def load_credential(email: str, *, directory: Path | None = None) -> OutlookCredential | None:
+def load_credential(
+    email: str, *, directory: Path | None = None, path: Path | None = None,
+) -> OutlookCredential | None:
     """The stored Microsoft credential for ``email``, or None when there is
-    none, it is a Gmail one, or it is unreadable (logged)."""
+    none, it is a Gmail one, or it is unreadable (logged). REMAP: ``path``
+    reads one of their several mailboxes' files (delegation.mailboxes)."""
     address = normalize_email(email)
     if not address:
         return None
-    path = credential_path(address, directory=directory)
+    path = path or credential_path(address, directory=directory)
     if not path.is_file():
         return None
     try:
@@ -230,10 +233,11 @@ def _refresh_scope(cred: OutlookCredential) -> str:
     return REQUEST_SCOPE
 
 
-def _store_rotated(email: str, old: str, new: str, directory: Path | None) -> None:
+def _store_rotated(email: str, old: str, new: str, directory: Path | None, path: Path | None = None) -> None:
     """Write Microsoft's new refresh token into the file, keeping every other
-    key, unless the file no longer holds ``old`` (reconnected meanwhile)."""
-    path = credential_path(email, directory=directory)
+    key, unless the file no longer holds ``old`` (reconnected meanwhile).
+    REMAP: ``path`` is the pinned mailbox's own file (delegation.mailboxes)."""
+    path = path or credential_path(email, directory=directory)
     if not path.is_file():
         return  # a credential handed in directly, with no file behind it
     try:
@@ -573,6 +577,7 @@ class DelegateOutlook:
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 15.0,
         directory: Path | None = None,
+        path: Path | None = None,
     ) -> None:
         self.email = normalize_email(email)
         self._credential = credential
@@ -580,22 +585,30 @@ class DelegateOutlook:
         self._timeout = timeout
         self._directory = directory
         self._sent_folder = ""
+        # REMAP: pinned to one of the person's mailboxes' files, so a later
+        # call never drifts to another (delegation.mailboxes).
+        self.account_path = path
 
     @property
     def mailbox(self) -> str:
         """The address this mailbox sends from (``gmail.mailbox_of``)."""
+        if self.account_path is not None:  # REMAP: the pinned file's own mailbox
+            from openexecutive.delegation import mailboxes
+
+            box = mailboxes.account_of(self.email, self)
+            return box.address if box is not None else ""
         return mailbox_of(self.email, directory=self._directory)
 
     @property
     def personal(self) -> bool:
-        cred = self._credential or load_credential(self.email, directory=self._directory)
+        cred = self._credential or load_credential(self.email, directory=self._directory, path=self.account_path)
         return bool(cred and cred.personal)
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
 
     def _cred(self) -> OutlookCredential:
-        cred = self._credential or load_credential(self.email, directory=self._directory)
+        cred = self._credential or load_credential(self.email, directory=self._directory, path=self.account_path)
         if cred is None:
             raise GmailNotConfigured(self.email)
         return cred
@@ -636,7 +649,7 @@ class DelegateOutlook:
             raise GmailAuthError("missing_scope")
         rotated = payload.get("refresh_token")
         if isinstance(rotated, str) and rotated and rotated != cred.refresh_token:
-            _store_rotated(cred.email, cred.refresh_token, rotated, self._directory)
+            _store_rotated(cred.email, cred.refresh_token, rotated, self._directory, self.account_path)
             cred = replace(cred, refresh_token=rotated)
             self._credential = cred
         _TOKENS[_token_key(cred)] = (token, time.time() + ttl)

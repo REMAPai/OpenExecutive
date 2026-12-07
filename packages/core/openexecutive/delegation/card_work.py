@@ -51,6 +51,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
 from openexecutive.delegation.schema import CARD_FILES_TABLE, ensure_schema
 from openexecutive.utils import db
 
@@ -583,6 +584,7 @@ def _last_run(payload: dict[str, Any]) -> list[str]:
     return []
 
 
+@mailboxes.card_id_scoped  # REMAP: in the scope of the mailbox it came from
 async def _run(person: Any, card_id: int, *, gmail: Any, ask: str) -> None:
     from openexecutive.delegation.gmail import gmail_for, normalize_email
     from openexecutive.delegation.inbox import card_payload
@@ -765,6 +767,7 @@ async def apply(
     return changed
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def _save(
     card: Any, payload: dict[str, Any], changed: dict[str, Any], person: Any,
     files: list[tuple[str, str, bytes]], gmail: Any, *, rewrote: bool,

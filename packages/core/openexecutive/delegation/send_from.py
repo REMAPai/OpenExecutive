@@ -34,6 +34,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 # Card payload keys.
@@ -444,6 +446,7 @@ async def _since_written(person: Any, payload: dict[str, Any], gmail: Any, now: 
     )
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def send(
     instance: Any, *, caller: Any, resolver: int | None, confirm: dict[str, Any] | None = None,
     gmail: Any = None, now: datetime | None = None, shown_at: str = "",

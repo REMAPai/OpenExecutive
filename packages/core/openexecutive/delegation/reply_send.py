@@ -89,6 +89,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 
@@ -241,6 +243,7 @@ async def _send(
         raise
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def _send_checked(
     instance: Any, *, caller: Any, resolver: int | None, confirm: dict[str, Any], gmail: Any, now: datetime,
     on_its_own: bool = False, allow: bool = False, example: bool = False, made: dict[str, Any],
@@ -694,6 +697,7 @@ _CHAT_SENDING: set[int] = set()
 _BEING_CHANGED = "This email is being changed right now. Look at it again, then send it."
 
 
+@mailboxes.row_scoped  # REMAP: in the scope of the mailbox it came from
 async def _send_chat_draft(
     person: Any, row_id: int, *, caller: Any, confirm: dict[str, Any], gmail: Any, now: datetime,
 ) -> str:

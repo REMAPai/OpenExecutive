@@ -25,6 +25,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 # The card's state of a draft (``state``).
@@ -137,6 +139,7 @@ async def _read(row: Any, client: Any, now: datetime) -> dict[str, Any]:
     return _shown(row, draft, await _file_names(client, draft.message))
 
 
+@mailboxes.row_scoped  # REMAP: in the scope of the mailbox it came from
 async def state(
     person: Any, row_id: int, *, caller: Any, gmail: Any = None, now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -159,6 +162,7 @@ async def state(
         return await _read(row, await _client(person, gmail), now or datetime.now(UTC))
 
 
+@mailboxes.row_scoped  # REMAP: in the scope of the mailbox it came from
 async def _save(
     person: Any, row_id: int, *, caller: Any, gmail: Any, now: datetime | None, words_for: Any,
 ) -> tuple[dict[str, Any], str]:
@@ -377,6 +381,7 @@ async def change(
     return saved, new, note
 
 
+@mailboxes.row_scoped  # REMAP: in the scope of the mailbox it came from
 async def discard(
     person: Any, row_id: int, *, caller: Any, gmail: Any = None, now: datetime | None = None,
 ) -> dict[str, Any]:

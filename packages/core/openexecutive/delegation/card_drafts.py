@@ -33,6 +33,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 # The longest reply that can be typed on a card.
@@ -367,6 +369,7 @@ async def edit(
             _EDITING.discard(instance.id)
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def _remade(
     instance: Any, person: Any, payload: dict[str, Any], changed: dict[str, Any], gmail: Any,
     recipients: tuple[list[str], list[str]] | None,
@@ -627,6 +630,7 @@ async def from_chat(
         _EDITING.discard(instance.id)
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def _edit(
     instance: Any, person: Any, payload: dict[str, Any], words: str, gmail: Any, extra: dict[str, Any],
     recipients: tuple[list[str], list[str]] | None = None, *, by_hand: bool = True,

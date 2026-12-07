@@ -58,6 +58,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from email.utils import parseaddr
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
 from openexecutive.memory import workspace_settings
 
 logger = logging.getLogger(__name__)
@@ -235,6 +236,7 @@ def open_cards(person_id: int) -> list[Any]:
         c for status in OPEN_STATUSES
         for c in list_instances(DECISION_CLASS, status=status, approver_person_id=person_id, limit=1000)
     ]
+    found = mailboxes.only_in_scope(found, _payload)  # REMAP: in one mailbox's scope, its cards only
     return sorted(found, key=lambda c: c.created_at, reverse=True)
 
 
@@ -249,6 +251,8 @@ def _live(payload: dict[str, Any], created_at: str, now: datetime) -> bool:
 def create_card(key: str, payload: dict[str, Any], *, person_id: int, on_its_own: bool) -> int | None:
     """The card for one invite, made once per message (``key``): see
     ``create_once``. None when the invite was already answered."""
+    scope = mailboxes._SCOPE.get()  # REMAP: the mailbox the invite reached
+    payload = payload | ({"mailbox": scope[1]} if scope is not None else {})
     return create_once(
         DECISION_CLASS, key, payload, approver_person_id=person_id,
         gate_mode="auto_execute" if on_its_own else "propose",
@@ -361,7 +365,10 @@ async def clashes(mailbox: Any, event: Any, *, tz: tzinfo | None = None) -> list
         return []
     zone = tz or workspace_settings.get_user_timezone()
     try:
-        found = await asyncio.wait_for(calendar.events_for(mailbox, start, end), timeout=_CALENDAR_TIMEOUT_S)
+        found = await asyncio.wait_for(
+            calendar.events_for(mailbox, start, end, strict=True),  # REMAP: every calendar, none skipped
+            timeout=_CALENDAR_TIMEOUT_S,
+        )
     except Exception as exc:
         logger.info("delegation.invites: couldn't read the calendar for clashes (%s)", type(exc).__name__)
         return None
@@ -656,6 +663,7 @@ async def accept_on_its_own(person: Any, client: Any, decision_id: int, *, now: 
     return True
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def answer(
     instance: Any, *, caller: Any, resolver: int | None, answer: Any, allow: bool = False,
     mailbox: Any = None, now: datetime | None = None,

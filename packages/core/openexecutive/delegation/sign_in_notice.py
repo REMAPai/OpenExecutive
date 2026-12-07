@@ -131,12 +131,21 @@ async def _send(email: str, db_path: Path | None) -> None:
     from openexecutive.scheduler.runner import deliver_to_person
 
     try:
-        person = find_person_by_email(email)
+        # REMAP: a key may name one of several mailboxes ("person#account",
+        # delegation.mailboxes); the notice then says which one.
+        from openexecutive.delegation import mailboxes
+
+        person_email, account = mailboxes.split_key(email)
+        person = find_person_by_email(person_email)
         if person is None or person.archived:
             return
+        box = mailboxes.find(person_email, account) if account else None
+        message = MESSAGE if box is None else MESSAGE.replace(
+            "Your mailbox", f"Your mailbox {box.name} ({box.address})" if box.label else f"Your mailbox {box.address}", 1,
+        )
         rows = private_rows() if person.is_principal else rows_for_person(person.id)
         with rows:
-            delivery = await deliver_to_person(person, MESSAGE, label="Your mailbox")
+            delivery = await deliver_to_person(person, message, label="Your mailbox")
     except Exception:
         logger.warning("sign_in_notice: couldn't send", exc_info=True)
         _unclaim(email, db_path)

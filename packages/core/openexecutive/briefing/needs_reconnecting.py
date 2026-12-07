@@ -67,6 +67,42 @@ def mailbox_row(email: str | None, href: str) -> dict[str, Any] | None:
     }
 
 
+def mailbox_rows(email: str | None, href: str) -> list[dict[str, Any]]:
+    """REMAP: one row per mailbox of ``email``'s that needs reconnecting,
+    naming it, when they have several (delegation.mailboxes); otherwise
+    :func:`mailbox_row`'s one row, exactly as upstream."""
+    if not email:
+        return []
+    try:
+        from openexecutive.delegation import mailboxes, sign_in_notice
+
+        found = mailboxes.accounts(email)
+        if mailboxes.upstream_only(found):
+            row = mailbox_row(email, href)
+            return [row] if row is not None else []
+        rows: list[dict[str, Any]] = []
+        for box in found:
+            person = mailboxes.normalize_email(email)
+            key = person if box.legacy else f"{person}#{box.id}"
+            since = sign_in_notice.broken_since(key)
+            if since is None or not box.path.exists():
+                continue
+            name = f"{box.label} ({box.address})" if box.label else box.address
+            rows.append({
+                "key": f"{MAILBOX_KEY}:{box.id}",
+                "title": f"Your mailbox {name} needs reconnecting",
+                "detail": "I can't read or answer the email that comes to it, or see its calendar, until you do.",
+                "count": 1,
+                "href": href,
+                "action": RECONNECT,
+                "at": since,
+            })
+        return rows
+    except Exception:
+        logger.warning("needs_reconnecting: couldn't read the mailboxes' state", exc_info=True)
+        return []
+
+
 def account_rows(href: str, gateway: object | None = None) -> list[dict[str, Any]]:
     """One row per Executive account whose sign-in the gateway found dead."""
     try:

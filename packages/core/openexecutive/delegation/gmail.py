@@ -237,6 +237,9 @@ class CalendarEvent:
     attendees: tuple[str, ...] = ()
     # Their own answer: accepted, declined, tentative, needs_action, organizer.
     response: str = ""
+    # REMAP: which of their mailboxes' calendars it is on (its label or
+    # address), when they have several (delegation.mailboxes).
+    account: str = ""
 
 
 _ATTENDEES_MAX = 25
@@ -347,6 +350,9 @@ class MailMessage:
     # names the event itself (``find_invite``).
     invite_method: str = ""
     invite_uid: str = ""
+    # REMAP: which of their mailboxes it is in (label or address), when they
+    # have several (delegation.mailboxes).
+    account: str = ""
 
 
 @dataclass
@@ -364,6 +370,8 @@ class ThreadSummary:
     # The mail service found the sender's domain authenticated
     # (``MailMessage.sender_authenticated``); False when it can't tell.
     sender_authenticated: bool = False
+    # REMAP: which of their mailboxes it is in, when they have several.
+    account: str = ""
 
 
 # The headers a search reads of each thread's newest message: what it lists,
@@ -454,6 +462,13 @@ def credentials_dir() -> Path:
 
 
 def credential_path(email: str, *, directory: Path | None = None) -> Path:
+    # REMAP: a person may hold several mailboxes (delegation.mailboxes): the
+    # one the current step is scoped to, else their default.
+    from openexecutive.delegation import mailboxes
+
+    chosen = mailboxes.path_for(email, directory)
+    if chosen is not None:
+        return chosen
     return (directory or credentials_dir()) / f"{email_key(email)}.json"
 
 
@@ -1642,6 +1657,12 @@ def gmail_for(email: str) -> Any:
     """The client for ``email``'s own mailbox: ``DelegateGmail``, or
     ``outlook.DelegateOutlook`` when their credential file is a Microsoft one.
     Both have the same methods, return types and errors."""
+    # REMAP: the scoped or only mailbox, pinned; all of them when several.
+    from openexecutive.delegation import mailboxes
+
+    chosen = mailboxes.client_for(email)
+    if chosen is not None:
+        return chosen
     if credential_provider(email) == "microsoft":
         from openexecutive.delegation.outlook import DelegateOutlook
 
@@ -1674,18 +1695,23 @@ async def gmail_status(person_email: str | None, *, gmail: Any = None) -> GmailS
     the mail service which mailbox the credential opens (once per
     ``status_memo`` block). Never raises."""
     address = normalize_email(person_email)
+    # REMAP: one status per mailbox when a person has several (the memo and
+    # the sign-in notice are kept per mailbox; delegation.mailboxes).
+    from openexecutive.delegation import mailboxes
+
+    key = mailboxes.notice_key(address, gmail)
     memo = _STATUS_MEMO.get() if gmail is None else None
-    if memo is not None and address in memo:
-        return memo[address]
+    if memo is not None and key in memo:
+        return memo[key]
     status = await _gmail_status(address, gmail=gmail)
     if memo is not None:
-        memo[address] = status
-    if gmail is None or _real_client(gmail):
+        memo[key] = status
+    if (gmail is None or _real_client(gmail)) and not mailboxes.is_multi(address, gmail):
         # A break of the saved sign-in is told to the person once
         # (``delegation.sign_in_notice``); a test's own client tells nothing.
         from openexecutive.delegation import sign_in_notice
 
-        sign_in_notice.record(address, status)
+        sign_in_notice.record(key, status)
     return status
 
 
@@ -1706,7 +1732,10 @@ async def _gmail_status(address: str, *, gmail: Any = None) -> GmailStatus:
     except Exception:
         logger.warning("delegation.gmail: settings unreadable — refusing", exc_info=True)
         return "error"
-    expected = mailbox_of(address)
+    # REMAP: the address of the mailbox this client (or step) is pinned to.
+    from openexecutive.delegation import mailboxes
+
+    expected = mailboxes.expected_address(address, gmail) or mailbox_of(address)
     if exec_address in (address, expected):
         return "shared_mailbox"
     client = gmail if gmail is not None else gmail_for(address)

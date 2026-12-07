@@ -3891,9 +3891,8 @@ def _needs_reconnecting(caller: int | None, *, accounts: bool) -> list[WaitingEl
     rows: list[dict[str, Any]] = []
     try:
         person = get_person(caller) if caller is not None else None
-        mailbox = needs_reconnecting.mailbox_row(person.email if person else None, _RECONNECT_MAILBOX_HREF)
-        if mailbox is not None:
-            rows.append(mailbox)
+        # REMAP: one row per broken mailbox when they have several.
+        rows += needs_reconnecting.mailbox_rows(person.email if person else None, _RECONNECT_MAILBOX_HREF)
         if accounts:
             rows += needs_reconnecting.account_rows(_RECONNECT_ACCOUNT_HREF)
     except Exception:

@@ -125,9 +125,16 @@ def last_day(start: str, end: str) -> str:
     return max(first, after - timedelta(days=1)).isoformat()
 
 
-async def events_for(mailbox: Any, start: datetime, end: datetime, *, max_results: int = 100) -> list[Any]:
+async def events_for(
+    mailbox: Any, start: datetime, end: datetime, *, max_results: int = 100, strict: bool = False,
+) -> list[Any]:
     """``mailbox.list_events``: their own calendar, through the client for
-    their mailbox (Gmail or Outlook)."""
+    their mailbox (Gmail or Outlook). REMAP: every calendar of theirs when
+    they have several mailboxes (delegation.mailboxes); ``strict`` fails the
+    read when any one of them can't be read (a clash check)."""
+    from openexecutive.delegation import mailboxes
+
+    mailbox = mailboxes.widen_calendar(mailbox, strict=strict)
     events: list[Any] = await mailbox.list_events(start, end, max_results=max_results)
     return events
 

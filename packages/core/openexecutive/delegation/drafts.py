@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
 from openexecutive.delegation.schema import DRAFTS_TABLE, ensure_schema
 from openexecutive.utils import db
 
@@ -103,9 +104,11 @@ def record(
             (person_id, source, thread_id, draft_id, message_id, now.isoformat(), session_id or None),
         )
         conn.commit()
-        return int(cur.lastrowid or 0)
+        row_id = int(cur.lastrowid or 0)
     finally:
         conn.close()
+    mailboxes.note_draft(row_id, db_path=db_path)  # REMAP: which of their mailboxes it is in
+    return row_id
 
 
 def count_since(

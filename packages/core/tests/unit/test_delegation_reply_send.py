@@ -496,9 +496,11 @@ def test_only_dismiss_deletes_a_draft() -> None:
     Executive's own send replaced goes too, when unedited (redrafts), and so
     does an unedited chat draft its person deletes on its card
     (chat_draft_card.discard, from DELETE /delegation/drafts/{row} only)."""
+    # REMAP: delegation/mailboxes.py only forwards a delete one of these asked
+    # for to the one mailbox that holds the draft (test_remap_mailboxes pins that).
     assert _uses("delete_draft") == {
         "delegation/replies.py", "delegation/inbox.py", "delegation/follow_ups.py", "delegation/card_drafts.py",
-        "delegation/redrafts.py", "delegation/chat_draft_card.py",
+        "delegation/redrafts.py", "delegation/chat_draft_card.py", "delegation/mailboxes.py",
     }
     assert _importers("openexecutive.delegation.replies") == {"api/routes/decisions.py", "api/routes/delegation.py"}
 

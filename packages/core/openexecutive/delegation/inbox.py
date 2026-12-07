@@ -93,6 +93,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
 from openexecutive.delegation.schema import INBOX_MESSAGES_TABLE, INBOX_WATCH_TABLE, ensure_schema
 from openexecutive.utils import db
 
@@ -253,7 +254,7 @@ def get_watch(person_id: int, *, db_path: Path | None = None) -> InboxWatch:
         return InboxWatch(person_id=person_id)
     if row is None:
         return InboxWatch(person_id=person_id)
-    return InboxWatch(
+    watch = InboxWatch(
         person_id=person_id,
         enabled=bool(row["enabled"]),
         watch_since=row["watch_since"],
@@ -263,6 +264,9 @@ def get_watch(person_id: int, *, db_path: Path | None = None) -> InboxWatch:
         failures=int(row["failures"] or 0),
         mailbox_drafts=bool(row["mailbox_drafts"]),
     )
+    # REMAP: in one mailbox's scan, that mailbox's own health (delegation.mailboxes).
+    overlaid: InboxWatch = mailboxes.overlay_watch(watch, db_path=db_path)
+    return overlaid
 
 
 def set_watch(
@@ -318,6 +322,8 @@ def set_mailbox_drafts(
 
 
 def _update_watch(person_id: int, db_path: Path | None = None, **fields: Any) -> None:
+    # REMAP: in one mailbox's scan, its health goes on its own row (delegation.mailboxes).
+    fields = mailboxes.divert_watch(person_id, fields, db_path=db_path)
     if not fields:
         return
     names = sorted(fields)
@@ -545,6 +551,8 @@ def open_cards(person_id: int) -> list[Any]:
 
     cards = [c for status in OPEN_STATUSES for c in list_instances(DECISION_CLASS, status=status, limit=1000)]
     mine = [c for c in cards if c.approver_person_id == person_id]
+    # REMAP: in one mailbox's scope, only the cards for mail that reached it.
+    mine = mailboxes.only_in_scope(mine, card_payload)
     return sorted(mine, key=lambda c: c.created_at, reverse=True)
 
 
@@ -992,7 +1000,19 @@ def _note_later(person_id: int, card: Any, payload: dict[str, Any], later: list[
         _note_mail(person_id, m, relation=relation, card_id=card.id)
 
 
+def _remap_stamp(person: Any) -> dict[str, str]:
+    """REMAP: the mailbox a card's mail reached, when they have several."""
+    return mailboxes.stamp(person.email or "")
+
+
 async def scan_person(person: Any, *, gmail: Any = None, now: datetime | None = None) -> ScanResult:
+    """REMAP: one scan per mailbox of theirs (delegation.mailboxes.scan_each),
+    each the upstream scan below in that mailbox's scope."""
+    result: ScanResult = await mailboxes.scan_each(person, _scan_account, gmail=gmail, now=now)
+    return result
+
+
+async def _scan_account(person: Any, *, gmail: Any = None, now: datetime | None = None) -> ScanResult:
     """One scan of ``person``'s inbox. Never raises; the switch's status
     records how it went. With the switch off it only follows through a send
     the person started that Gmail never confirmed, and does nothing at all
@@ -1538,6 +1558,7 @@ def _row_for(person_id: int, message_id: str, db_path: Path | None = None) -> di
     return dict(row) if row else None
 
 
+@mailboxes.thread_scoped  # REMAP: in the mailbox that holds the thread
 async def draft_on_request(
     person: Any, thread_id: str, message_id: str, *, gmail: Any = None, now: datetime | None = None
 ) -> int | str:
@@ -1660,7 +1681,7 @@ def _create_card(
         _card_payload(
             person, message, thread, reply, draft, relation=relation, handled_as=handled_as, verdict=verdict,
             handle_it_reason=handle_it_reason, source=source,
-        ) | (kept or {}),
+        ) | (kept or {}) | _remap_stamp(person),
         approver_person_id=person.id,
         gate_mode="auto_execute" if on_its_own else "propose",
         confidence=verdict.confidence,

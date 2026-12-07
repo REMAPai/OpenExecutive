@@ -13,6 +13,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 
@@ -162,6 +164,7 @@ def cards(person: Any) -> list[ReplyCard]:
     return out
 
 
+@mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from
 async def dismiss(instance: Any, *, gmail: Any = None) -> str:
     """After a card was rejected: delete its draft when nobody edited it.
     Returns what happened (``deleted``, ``kept_edited``, ``already_gone``,
