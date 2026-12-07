@@ -958,6 +958,13 @@ async def check_your_gmail(snap: Snapshot) -> SetupCheck:
                     link="/settings",
                 )
             summary += " Draft replies to your inbox is on."
+        from openexecutive.delegation import mailboxes  # REMAP: several own mailboxes
+
+        several = await asyncio.to_thread(mailboxes.setup_line, owner.email)
+        if several:
+            summary = f"{summary} {several}"
+            if "(needs reconnecting)" in several:
+                return _result("your_gmail", "warn", summary, "Reconnect it in Settings → Act as me.", link="/settings")
         return _result("your_gmail", "ok", summary, link="/settings")
     if status == "not_configured":
         return _result(

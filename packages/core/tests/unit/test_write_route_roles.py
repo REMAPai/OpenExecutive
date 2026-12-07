@@ -198,6 +198,10 @@ EVERYONE: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/delegation/replies/{decision_id}/stop"),
     ("PUT", "/delegation/calendar"), ("PUT", "/delegation/disclosure"),
     ("PUT", "/delegation/training"), ("DELETE", "/delegation/learned/{allowed_id}"),
+    # REMAP: the caller's own mailboxes (api/routes/mailboxes.py).
+    ("POST", "/delegation/mailboxes/connect"), ("DELETE", "/delegation/mailboxes/connect"),
+    ("PUT", "/delegation/mailboxes/{account_id}/default"), ("PUT", "/delegation/mailboxes/{account_id}/label"),
+    ("DELETE", "/delegation/mailboxes/{account_id}"),
     ("PUT", "/delegation/reach"), ("POST", "/delegation/voice/learn"),
     ("POST", "/delegation/voice/signature"), ("POST", "/delegation/voice/describe"),
     ("PUT", "/delegation/voice"), ("DELETE", "/delegation/voice"),

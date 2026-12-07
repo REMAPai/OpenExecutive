@@ -522,3 +522,19 @@ def test_a_single_mailbox_keeps_upstreams_one_row(creds: Path, tmp_path: Path, m
     sign_in_notice._claim(OWNER, datetime(2026, 12, 7), None)
     assert needs_reconnecting.mailbox_rows(OWNER, "/x") == [needs_reconnecting.mailbox_row(OWNER, "/x")]
     assert needs_reconnecting.mailbox_rows(OWNER, "/x")[0]["key"] == needs_reconnecting.MAILBOX_KEY
+
+
+def test_setup_status_names_each_mailbox_and_the_broken_one(
+    creds: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime
+
+    from openexecutive.delegation import sign_in_notice
+    from openexecutive.memory import episodic
+
+    monkeypatch.setattr(episodic, "DB_PATH", tmp_path / "e.db")
+    _legacy(creds)
+    assert mb.setup_line(OWNER) == ""  # one mailbox: upstream's wording
+    acme = _add(ACME, label="Acme")
+    sign_in_notice._claim(f"{OWNER}#{acme.id}", datetime(2026, 12, 7), None)
+    assert mb.setup_line(OWNER) == f"2 mailboxes: {OWNER} (default), Acme (needs reconnecting)."

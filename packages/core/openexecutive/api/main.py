@@ -43,6 +43,7 @@ from openexecutive.api.routes import (
     knowledge,
     knowledge_questions,
     learned_skills,
+    mailboxes,  # REMAP: several own mailboxes
     may_do,
     memory_changes,
     notifications,
@@ -1032,6 +1033,7 @@ def create_app() -> FastAPI:
     app.include_router(artifacts.router, tags=["artifacts"])
     app.include_router(decisions.router, tags=["decisions"])
     app.include_router(delegation.router, tags=["delegation"])
+    app.include_router(mailboxes.router, tags=["delegation"])  # REMAP: several own mailboxes
     app.include_router(take_the_lead.router, tags=["take-the-lead"])
     app.include_router(approvals.router, tags=["delegation"])
     app.include_router(may_do.router, tags=["delegation"])

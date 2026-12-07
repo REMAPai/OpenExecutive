@@ -322,6 +322,20 @@ class HandledOut(BaseModel):
     replies: list[HandledReplyOut]
 
 
+class MailboxOut(BaseModel):
+    """REMAP: one of the caller's own mailboxes (api/routes/mailboxes.py)."""
+
+    id: str
+    address: str
+    label: str
+    provider: str
+    tenant: str
+    calendar: bool
+    default: bool
+    connected_at: str
+    status: str  # ok or needs_reconnect
+
+
 class DelegationOut(BaseModel):
     enabled: bool
     gmail: GmailConnection
@@ -337,6 +351,8 @@ class DelegationOut(BaseModel):
     # The principal's "Let team members use Act as me", while the install
     # allows it; None for anyone else.
     team: TeamOut | None = None
+    # REMAP: every mailbox of theirs, the default first (api/routes/mailboxes.py).
+    mailboxes: list[MailboxOut] = Field(default_factory=list)
 
 
 
@@ -791,7 +807,14 @@ async def _state(person: Person) -> DelegationOut:
         disclosure=_disclosure_out(_person_id(person)),
         calendar=await _calendar_out(person, status),
         team=_team_out(person),
+        mailboxes=_remap_mailboxes(person),
     )
+
+
+def _remap_mailboxes(person: Person) -> list[MailboxOut]:
+    from openexecutive.api.routes.mailboxes import mailboxes_out  # REMAP: several own mailboxes
+
+    return mailboxes_out(person)
 
 
 def _disclosure_out(person_id: int) -> DisclosureOut:

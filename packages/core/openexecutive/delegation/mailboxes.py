@@ -725,6 +725,23 @@ def describe(email: str) -> list[dict[str, Any]]:
     ]
 
 
+def setup_line(email: str) -> str:
+    """Settings → Setup status, with several mailboxes: each one, and which
+    need reconnecting ("" with one mailbox or none, as upstream)."""
+    from openexecutive.delegation import sign_in_notice
+
+    person = normalize_email(email)
+    found = accounts(person)
+    if len(found) < 2:
+        return ""
+    names = []
+    for box in found:
+        key = person if box.legacy else f"{person}#{box.id}"
+        broken = sign_in_notice.broken_since(key) is not None
+        names.append(f"{box.name}{' (default)' if box.default else ''}{' (needs reconnecting)' if broken else ''}")
+    return f"{len(found)} mailboxes: " + ", ".join(names) + "."
+
+
 # --------------------------------------------------------------------------- #
 # Several mailboxes read as one
 # --------------------------------------------------------------------------- #
