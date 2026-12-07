@@ -94,6 +94,20 @@ def test_a_clash_check_is_unknown_when_any_calendar_cant_be_read(cals: dict[str,
     assert asyncio.run(invites.clashes(cals["own"], invite, tz=UTC)) is None
 
 
+def test_a_named_mailbox_reads_only_its_own_calendar_but_a_clash_check_reads_all(cals: dict[str, Any]) -> None:
+    """Security review: "my Acme calendar" must not come back with Beta's."""
+    cals["acme"].events = [_event("a1", "13:00", "14:00", "Acme sync")]
+    cals["beta"].events = [_event("b1", "10:00", "11:00", "Beta board")]
+    acme_id = mb.accounts(OWNER)[0].id
+    own = cals["own"]
+    with mb.using(OWNER, acme_id, named=True):
+        assert mb.widen_calendar(own) is own
+        assert isinstance(mb.widen_calendar(own, strict=True), mb.MultiMailbox)
+    with mb.using(OWNER, acme_id):  # scoped for another reason (a card): still every calendar
+        assert isinstance(mb.widen_calendar(own), mb.MultiMailbox)
+    assert mb._NAMED.get() is False
+
+
 def test_with_one_mailbox_the_read_is_upstreams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     folder = tmp_path / "creds"
     monkeypatch.setattr(gm, "credentials_dir", lambda: folder)

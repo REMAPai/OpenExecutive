@@ -116,6 +116,34 @@ def test_an_unknown_account_is_refused_with_their_mailboxes(tool: dict[str, Any]
     assert "Acme (olivia@acme.example)" in out["error"] and tool["seen"] == []
 
 
+def test_naming_a_mailbox_in_a_turn_that_isnt_private_is_refused_before_any_is_listed(
+    tool: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Security review: the refusal for an unknown name lists their
+    mailboxes, so the turn must be made private (or refused) first."""
+    async def refuse(w: Any) -> str | None:
+        return json.dumps({"error": "private turn needed"})
+
+    monkeypatch.setattr(delegation_tools, "_open_mailbox", refuse)
+    for name in ("gamma", "acme"):
+        out = _call("search_my_email", tool["handler"], {"account": name})
+        assert json.loads(out) == {"error": "private turn needed"}
+    assert tool["seen"] == []
+
+
+def test_a_named_mailbox_is_marked_named_for_the_calendar(tool: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    named: list[bool] = []
+
+    async def handler(tool_input: dict[str, Any]) -> str:
+        named.append(mb._NAMED.get())
+        return "{}"
+
+    _call("my_calendar", handler, {"account": "acme"})
+    _call("my_calendar", handler, {})
+    _call("read_my_email", handler, {"thread_id": "tb"})
+    assert named == [True, False, False] and tool["opened"] == ["open", "open"]
+
+
 def test_no_account_reads_them_all(tool: dict[str, Any]) -> None:
     _call("search_my_email", tool["handler"], {"query": "x"})
     assert tool["seen"] == [None] and tool["opened"] == []

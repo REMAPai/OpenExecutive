@@ -251,6 +251,53 @@ def test_a_single_person_record_needs_no_scope(creds: Path) -> None:
     assert mb.record_id(OWNER, {}) is None
 
 
+def test_a_record_made_with_one_settings_mailbox_is_stamped_and_stays_with_it(
+    creds: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Security review: with one mailbox added from Settings (not the upstream
+    file) nothing scopes a record, so it must still be stamped; otherwise a
+    second mailbox made the default later would claim it."""
+    acme = _add(ACME, at="2026-12-01T09:00:00+00:00")
+    assert mb.stamp(OWNER) == {"mailbox": acme.id}
+    monkeypatch.setattr(mb, "_person_email", lambda person_id: OWNER if person_id == 7 else "")
+    drafts_db = tmp_path / "drafts.db"
+    mb.note_draft(11, 7, db_path=drafts_db)
+    beta = _add(BETA, at="2026-12-02T09:00:00+00:00")
+    mb.set_default(OWNER, beta.id)
+    assert mb.draft_mailbox(11, db_path=drafts_db) == acme.id
+    # Unstamped (older) records: the mailbox connected first, not the new default.
+    assert mb.record_id(OWNER, {}) == acme.id
+    # With several and no scope nothing says which: no stamp, no note.
+    assert mb.stamp(OWNER) == {}
+    mb.note_draft(12, 7, db_path=drafts_db)
+    assert mb.draft_mailbox(12, db_path=drafts_db) is None
+    with mb.using(OWNER, beta.id):
+        assert mb.stamp(OWNER) == {"mailbox": beta.id}
+        mb.note_draft(13, 7, db_path=drafts_db)
+    assert mb.draft_mailbox(13, db_path=drafts_db) == beta.id
+    # Another person's scope never stamps this person's record.
+    with mb.using("someone@else.example", beta.id):
+        assert mb.stamp(OWNER) == {}
+
+
+def test_upstream_records_stay_unstamped(creds: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _legacy(creds)
+    assert mb.stamp(OWNER) == {}
+    monkeypatch.setattr(mb, "_person_email", lambda person_id: OWNER)
+    mb.note_draft(1, 7, db_path=tmp_path / "drafts.db")
+    assert mb.draft_mailbox(1, db_path=tmp_path / "drafts.db") is None
+
+
+def test_removing_a_mailbox_drops_its_cached_access_token(creds: Path) -> None:
+    acme = _add(ACME)
+    cred = ol.load_credential(OWNER, path=acme.path)
+    assert cred is not None
+    ol._TOKENS[ol._token_key(cred)] = ("access", 9e12)
+    ol._TOKENS["other"] = ("keep", 9e12)
+    mb.remove(OWNER, acme.id)
+    assert ol._token_key(cred) not in ol._TOKENS and "other" in ol._TOKENS
+
+
 def test_resolve_by_address_label_or_default(creds: Path) -> None:
     _add(ACME, label="Acme")
     _add(BETA, label="Beta Ltd")

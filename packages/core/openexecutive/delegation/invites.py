@@ -254,8 +254,7 @@ def _live(payload: dict[str, Any], created_at: str, now: datetime) -> bool:
 def create_card(key: str, payload: dict[str, Any], *, person_id: int, on_its_own: bool) -> int | None:
     """The card for one invite, made once per message (``key``): see
     ``create_once``. None when the invite was already answered."""
-    scope = mailboxes._SCOPE.get()  # REMAP: the mailbox the invite reached
-    payload = payload | ({"mailbox": scope[1]} if scope is not None else {})
+    payload = payload | mailboxes.stamp(mailboxes._person_email(person_id))  # REMAP: the mailbox it reached
     return create_once(
         DECISION_CLASS, key, payload, approver_person_id=person_id,
         gate_mode="auto_execute" if on_its_own else "propose",

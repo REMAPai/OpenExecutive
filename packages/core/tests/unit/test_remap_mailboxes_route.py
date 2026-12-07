@@ -253,6 +253,16 @@ def test_cancel_drops_the_pending_sign_in(client: TestClient, signed: None, monk
     assert cancelled == [OWNER_EMAIL]
 
 
+def test_removing_a_mailbox_cancels_its_pending_reconnect(
+    client: TestClient, signed: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acme, beta = _two()
+    dropped: list[tuple[str, str]] = []
+    monkeypatch.setattr(ms_device_login, "cancel_reconnect", lambda person, account: dropped.append((person, account)) or True)
+    assert client.delete(f"/delegation/mailboxes/{beta.id}", headers=OWNER).status_code == 200
+    assert dropped == [(OWNER_EMAIL, beta.id)]
+
+
 def test_none_of_it_is_a_model_tool() -> None:
     from pathlib import Path as _P
 

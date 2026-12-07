@@ -107,7 +107,7 @@ def record(
         row_id = int(cur.lastrowid or 0)
     finally:
         conn.close()
-    mailboxes.note_draft(row_id, db_path=db_path)  # REMAP: which of their mailboxes it is in
+    mailboxes.note_draft(row_id, person_id, db_path=db_path)  # REMAP: which of their mailboxes it is in
     return row_id
 
 

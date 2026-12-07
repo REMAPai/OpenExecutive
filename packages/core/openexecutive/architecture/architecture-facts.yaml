@@ -12457,15 +12457,19 @@ delegation:
     call them).
     Records carry their mailbox: reply/invite card payload "mailbox", chat
     drafts in delegation_draft_mailboxes; every action on a record runs in
-    its scope (card_scoped, card_id_scoped, row_scoped, thread_scoped). An
-    unstamped record (made before) belongs to the upstream file's mailbox,
+    its scope (card_scoped, card_id_scoped, row_scoped, thread_scoped).
+    Stamped by current_account: the scoped mailbox, else the person's only
+    one when it isn't the upstream file (so a Settings-only owner's records
+    are stamped before a second mailbox exists). An unstamped record
+    belongs to the upstream file's mailbox, else the one connected first,
     never to whatever the default is now.
     Inbox watcher: scan_each runs the upstream scan per mailbox in its
     scope; health per mailbox in delegation_mailbox_watch (overlay_watch /
     divert_watch), open_cards filtered to the scope so reconcile never
     closes another mailbox's card as thread_gone; the person row holds a
     summary (a back-off only while every mailbox backs off).
-    Calendar: events_for widens to every granted calendar; invites.clashes
+    Calendar: events_for widens to every granted calendar (not when the
+    model named one: mailboxes._NAMED, set by mailbox_scope); invites.clashes
     is strict (any unread calendar -> None -> Handle it for me waits).
     Booking stays on the Executive's calendar; decisions._book logs an
     advisory clash with the principal's calendars (principal_busy).
@@ -12473,7 +12477,10 @@ delegation:
     client flows on) at DELEGATION_MS_AUTHORITY (default organizations; not
     MS365_MCP_TENANT_ID, which may pin the Executive's own tenant); tid
     from the id token is stored and refreshed against. Pending state in
-    memory only (one uvicorn worker), one per person, device code never
+    memory only (one uvicorn worker), one per person (_STARTING reserves
+    the slot before the code request; _connected re-checks it is still the
+    live sign-in and that a reconnected mailbox still exists; Remove
+    cancels its reconnect and drops outlook._TOKENS for it), device code never
     returned/logged/written and cleared when spent; the Executive's own
     address is refused; a reconnect must open the same mailbox. Routes are
     the caller's own only (_signed_caller: add / reconnect / default need a
@@ -12482,8 +12489,8 @@ delegation:
     Chat: mailbox_scope gives listing tools and ghostwrite_email an
     optional static `account` input (copies of the schemas in
     DELEGATION_TOOLS; cached tool block unchanged) and scopes a tool on one
-    thread/message to its mailbox after _open_mailbox made the turn
-    private.
+    thread/message to its mailbox; _open_mailbox makes the turn private
+    before either lookup (a refusal for an unknown name lists them).
   privacy: |
     From the moment ghostwrite_email sets touched_mail,
     people_tools.audit_row_private_to_principal answers True, so every row

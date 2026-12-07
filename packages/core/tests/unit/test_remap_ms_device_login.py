@@ -238,6 +238,74 @@ def test_one_pending_sign_in_per_person(ms: Microsoft) -> None:
     _run(body)
 
 
+def test_two_starts_at_once_make_one_sign_in(ms: Microsoft, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Security review: the slot is taken before Microsoft is asked, so two
+    clicks racing each other can't leave two sign-ins polling."""
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)
+        return ms(request)
+
+    monkeypatch.setattr(login, "_transport", httpx.MockTransport(slow))
+
+    async def body() -> list[Any]:
+        found = await asyncio.gather(login.start(OWNER), login.start(OWNER), return_exceptions=True)
+        login._reset()
+        return list(found)
+
+    found = _run(body)
+    assert sum(isinstance(f, dict) for f in found) == 1
+    assert sum(isinstance(f, login.SignInBusy) for f in found) == 1
+    assert [r.url.path for r in ms.requests].count("/organizations/oauth2/v2.0/devicecode") == 1
+    assert OWNER not in login._STARTING
+
+
+def test_a_sign_in_cancelled_while_microsoft_answers_saves_nothing(ms: Microsoft, monkeypatch: pytest.MonkeyPatch) -> None:
+    def cancelled_meanwhile(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "graph.microsoft.com":
+            login._SIGN_INS.pop(OWNER, None)
+        return ms(request)
+
+    monkeypatch.setattr(login, "_transport", httpx.MockTransport(cancelled_meanwhile))
+    ms.polls = [ms.success()]
+    _run(lambda: _start_and_finish())
+    assert mb.accounts(OWNER) == [] and ms.notes == [] and ms.audits == []
+
+
+def test_a_mailbox_removed_during_its_reconnect_is_not_brought_back(
+    ms: Microsoft, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    box = mb.save_account(OWNER, address=ACME, refresh_token="old", client_id="app-id", tenant=TID,
+                          personal=False, scopes=["Mail.Send"])
+
+    def removed_meanwhile(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "graph.microsoft.com":
+            mb.remove(OWNER, box.id)
+        return ms(request)
+
+    monkeypatch.setattr(login, "_transport", httpx.MockTransport(removed_meanwhile))
+    ms.polls = [ms.success()]
+    _s, done = _run(lambda: _start_and_finish(account_id=box.id))
+    assert done["state"] == "failed" and "removed" in done["message"]
+    assert mb.accounts(OWNER) == [] and not box.path.exists()
+
+
+def test_removing_a_mailbox_cancels_only_its_own_reconnect(ms: Microsoft) -> None:
+    box = mb.save_account(OWNER, address=ACME, refresh_token="old", client_id="app-id", tenant=TID,
+                          personal=False, scopes=["Mail.Send"])
+
+    async def body() -> None:
+        await login.start(OWNER, account_id=box.id)
+        assert not login.cancel_reconnect(OWNER, "0" * 16)
+        assert login.status(OWNER)["state"] == "pending"
+        assert login.cancel_reconnect(OWNER, box.id)
+        assert login.status(OWNER)["state"] == "none"
+        await login.start(OWNER)  # a new mailbox being added isn't a reconnect of it
+        assert not login.cancel_reconnect(OWNER, box.id)
+        login._reset()
+
+    _run(body)
+
+
 def test_without_the_app_it_says_so(ms: Microsoft, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MS365_MCP_CLIENT_ID")
     with pytest.raises(login.SignInRefused) as err:

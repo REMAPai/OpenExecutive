@@ -114,6 +114,9 @@ class _SignIn:
 
 
 _SIGN_INS: dict[str, _SignIn] = {}
+# People whose code request to Microsoft is still in flight: a second start
+# meanwhile is refused, so two sign-ins never run side by side.
+_STARTING: set[str] = set()
 
 # Seams for tests: the HTTP transport and the wait between polls.
 _transport: httpx.AsyncBaseTransport | None = None
@@ -239,8 +242,20 @@ async def start(
     at = now or _now()
     _purge(at)
     current = _SIGN_INS.get(person)
-    if current is not None and current.state == PENDING and current.expires_at > at:
+    if person in _STARTING or (current is not None and current.state == PENDING and current.expires_at > at):
         raise SignInBusy(person)
+    _STARTING.add(person)
+    try:
+        return await _start(person, at, current, label=label, calendar=calendar, account_id=account_id,
+                            person_id=person_id)
+    finally:
+        _STARTING.discard(person)
+
+
+async def _start(
+    person: str, at: datetime, current: _SignIn | None, *, label: str, calendar: bool,
+    account_id: str | None, person_id: int | None,
+) -> dict[str, Any]:
     client_id = _client_id()
     if not client_id:
         raise SignInRefused("app_not_set_up", APP_NOT_SET_UP)
@@ -355,6 +370,11 @@ async def _connected(sign_in: _SignIn, token: dict[str, Any], client: httpx.Asyn
     if sign_in.account_id is not None and email_key(address) != sign_in.account_id:
         _finish(sign_in, WRONG_ACCOUNT)
         return
+    if _SIGN_INS.get(sign_in.person) is not sign_in:
+        return  # cancelled (or the mailbox removed) while Microsoft answered
+    if sign_in.account_id is not None and mailboxes.find(sign_in.person, sign_in.account_id) is None:
+        _finish(sign_in, FAILED, "That mailbox was removed while you signed in. Add it again instead.")
+        return
     tid = token_tenant(str(token.get("id_token") or ""))
     personal = tid == CONSUMER_TENANT_ID
     # Refresh it later where this account lives: its own tenant.
@@ -377,8 +397,17 @@ async def _connected(sign_in: _SignIn, token: dict[str, Any], client: httpx.Asyn
     _finish(sign_in, CONNECTED, f"Connected {box.name}.")
 
 
+def cancel_reconnect(person: str, account_id: str) -> bool:
+    """Drop ``person``'s pending reconnect of ``account_id`` (it was removed)."""
+    sign_in = _SIGN_INS.get(normalize_email(person))
+    if sign_in is None or sign_in.account_id != account_id:
+        return False
+    return cancel(person)
+
+
 def _reset() -> None:
     """Tests: forget every sign-in."""
+    _STARTING.clear()
     for sign_in in _SIGN_INS.values():
         if sign_in.task is not None and not sign_in.task.done():
             sign_in.task.cancel()
@@ -387,6 +416,6 @@ def _reset() -> None:
 
 __all__ = [
     "CONNECTED", "CONSENT_NEEDED", "DECLINED", "EXPIRED", "FAILED", "MESSAGES", "NOT_ALLOWED", "PENDING",
-    "SignInBusy", "SignInRefused", "WRONG_ACCOUNT", "cancel", "public", "scope_for", "start", "status",
+    "SignInBusy", "SignInRefused", "WRONG_ACCOUNT", "cancel", "cancel_reconnect", "public", "scope_for", "start", "status",
     "token_tenant",
 ]

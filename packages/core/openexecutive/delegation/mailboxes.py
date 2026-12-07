@@ -350,6 +350,7 @@ def remove(person: str, account_id: str, *, directory: Path | None = None) -> Ma
     box = find(person, account_id, directory=directory)
     if box is None:
         raise KeyError(account_id)
+    _forget_access_token(person, box)
     box.path.unlink(missing_ok=True)
     default, labels = read_prefs(person, directory=directory)
     labels.pop(box.id, None)
@@ -364,24 +365,45 @@ def remove(person: str, account_id: str, *, directory: Path | None = None) -> Ma
     return box
 
 
+def _forget_access_token(person: str, box: Mailbox) -> None:
+    """Drop the access token this process cached for ``box``, so a removed
+    mailbox can't be read with it until it would have run out."""
+    if box.provider != "microsoft":
+        return
+    try:
+        from openexecutive.delegation import outlook
+
+        cred = outlook.load_credential(person, path=box.path)
+        if cred is not None:
+            outlook._TOKENS.pop(outlook._token_key(cred), None)
+    except Exception:
+        logger.warning("mailboxes: couldn't drop a removed mailbox's access token", exc_info=True)
+
+
 # --------------------------------------------------------------------------- #
 # Scope
 # --------------------------------------------------------------------------- #
 
 
 _SCOPE: ContextVar[tuple[str, str] | None] = ContextVar("remap_mailbox_scope", default=None)
+# Set while the person named the one mailbox (a chat tool's ``account``):
+# their calendar reads stay in it too (``widen_calendar``).
+_NAMED: ContextVar[bool] = ContextVar("remap_mailbox_named", default=False)
 
 
 @contextmanager
-def using(person: str, account_id: str) -> Iterator[None]:
+def using(person: str, account_id: str, *, named: bool = False) -> Iterator[None]:
     """Every mailbox step of ``person``'s inside this block uses the one
-    account ``account_id`` (an unknown one: none, so every step refuses)."""
+    account ``account_id`` (an unknown one: none, so every step refuses).
+    ``named``: the person asked for this mailbox by name."""
     if not valid_account_id(account_id):
         raise ValueError("not an account id")
     token = _SCOPE.set((normalize_email(person), account_id))
+    named_token = _NAMED.set(named)
     try:
         yield
     finally:
+        _NAMED.reset(named_token)
         _SCOPE.reset(token)
 
 
@@ -390,12 +412,28 @@ def scoped_id(person: str) -> str | None:
     return scope[1] if scope is not None and scope[0] == normalize_email(person) else None
 
 
+def current_account(person: str) -> str | None:
+    """The mailbox a record ``person``'s made now belongs to: the scoped one,
+    else their only mailbox when it isn't the upstream file. None when the
+    upstream behaviour already picks it (no mailbox, or only the upstream
+    file), or when nothing says which of several it is."""
+    account = scoped_id(person)
+    if account:
+        return account
+    found = accounts(person)
+    return found[0].id if len(found) == 1 and not found[0].legacy else None
+
+
 def _unstamped_id(person: str) -> str | None:
-    """Where a record made before the upgrade came from: the legacy file's
-    mailbox while there is one, else the default."""
+    """Where a record with no stamp came from: the legacy file's mailbox
+    while there is one (records made before the upgrade), else the mailbox
+    connected first (the only one there was when it was made). Never the
+    default, which the person can change."""
     found = accounts(person)
     legacy = [b.id for b in found if b.legacy]
-    return legacy[0] if legacy else (found[0].id if found else None)
+    if legacy:
+        return legacy[0]
+    return min(found, key=lambda b: (b.connected_at, b.id)).id if found else None
 
 
 def record_id(person: str, record: Any) -> str | None:
@@ -416,9 +454,9 @@ def for_record(person: str, record: Any) -> AbstractContextManager[None]:
 
 
 def stamp(person: str) -> dict[str, str]:
-    """``{"mailbox": id}`` for a record made inside a scope, else nothing
-    (upstream records stay as they were)."""
-    account = scoped_id(person)
+    """``{"mailbox": id}`` for a record made now (see ``current_account``),
+    else nothing (upstream records stay as they were)."""
+    account = current_account(person)
     return {"mailbox": account} if account else {}
 
 
@@ -549,17 +587,21 @@ def _drafts_db(db_path: Path | None) -> sqlite3.Connection:
     return conn
 
 
-def note_draft(row_id: int, *, db_path: Path | None = None) -> None:
-    """Record which mailbox a chat draft row (``delegation_drafts``) was
-    saved in: the scoped one. Nothing outside a scope (upstream rows)."""
-    scope = _SCOPE.get()
-    if scope is None or not row_id:
+def note_draft(row_id: int, person_id: int, *, db_path: Path | None = None) -> None:
+    """Record which mailbox ``person_id``'s chat draft row
+    (``delegation_drafts``) was saved in (see ``current_account``).
+    Nothing when upstream picks it (upstream rows stay as they were)."""
+    if not row_id:
+        return
+    email = _person_email(person_id)
+    account = current_account(email) if email else None
+    if account is None:
         return
     conn = _drafts_db(db_path)
     try:
         conn.execute(
             f"INSERT OR REPLACE INTO {DRAFTS_TABLE} (row_id, mailbox) VALUES (?, ?)",  # noqa: S608
-            (int(row_id), scope[1]),
+            (int(row_id), account),
         )
         conn.commit()
     finally:
@@ -723,7 +765,8 @@ def expected_address(email: str, client: Any = None) -> str | None:
 
 def widen_calendar(mailbox: Any, *, strict: bool = False) -> Any:
     """The calendar reads for ``mailbox``'s owner: every connected calendar
-    of theirs when they have several mailboxes, else ``mailbox`` itself."""
+    of theirs when they have several mailboxes, else ``mailbox`` itself (or
+    when they named this one, unless ``strict``: a clash check)."""
     from openexecutive.delegation.gmail import DelegateGmail
     from openexecutive.delegation.outlook import DelegateOutlook
 
@@ -731,6 +774,8 @@ def widen_calendar(mailbox: Any, *, strict: bool = False) -> Any:
         return mailbox if mailbox.strict == strict else MultiMailbox(mailbox.email, mailbox.accounts, strict=strict)
     if not isinstance(mailbox, (DelegateGmail, DelegateOutlook)):
         return mailbox  # a test's own client
+    if _NAMED.get() and not strict:
+        return mailbox  # "my Acme calendar": that one only (a clash check still reads them all)
     found = accounts(mailbox.email)
     return MultiMailbox(mailbox.email, found, strict=strict) if len(found) > 1 else mailbox
 

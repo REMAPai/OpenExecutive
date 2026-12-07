@@ -158,6 +158,7 @@ async def remove(request: Request, account_id: str) -> DelegationOut:
     person_id = _person_id(person)
     email = _email(person)
     box = _account(person, account_id)
+    ms_device_login.cancel_reconnect(email, box.id)  # a reconnect of it can't land afterwards
     mailboxes.remove(email, box.id)
     mailboxes.forget_watch(person_id, box.id)
     await sign_in_notice.note(email if box.legacy else f"{email}#{box.id}", "not_configured")

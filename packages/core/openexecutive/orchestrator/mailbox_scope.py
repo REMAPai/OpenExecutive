@@ -83,21 +83,23 @@ def scoped(name: str, handler: Handler) -> Handler:
         if isinstance(writer, str) or not isinstance(writer.mailbox, mailboxes.MultiMailbox):
             return await handler(tool_input)  # refused, one mailbox, or a turn's own client
         email = writer.email
-        if wanted and name in ACCOUNT_TOOLS:
-            box = mailboxes.resolve(email, wanted)
-            if isinstance(box, str):
-                return _error(box)
-            with mailboxes.using(email, box.id):
-                return await handler(tool_input)
+        named = bool(wanted) and name in ACCOUNT_TOOLS
         ident, message = next(
             ((str(tool_input.get(k) or ""), m) for k, m in _IDS if tool_input.get(k)), ("", False),
         )
-        if not ident:
+        if not named and not ident:
             return await handler(tool_input)
-        # Finding it reads their mailboxes: make the turn private first.
+        # Naming or finding it reads their mailboxes (a refusal lists them):
+        # make the turn private first.
         refused = await _open_mailbox(writer)
         if refused is not None:
             return refused
+        if named:
+            box = mailboxes.resolve(email, wanted)
+            if isinstance(box, str):
+                return _error(box)
+            with mailboxes.using(email, box.id, named=True):
+                return await handler(tool_input)
         try:
             box = await writer.mailbox.locate(ident, message=message)
         except (GmailNotFound, GmailError):
