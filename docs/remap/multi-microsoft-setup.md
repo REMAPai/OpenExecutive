@@ -94,8 +94,8 @@ existing single mailbox keeps working as it is and becomes the default.
 ## 4. Adding mailboxes (the person, from Settings)
 
 1. Sign in to Open Executive as yourself.
-2. Open **Delegate → As you** (Settings → Act as me). Under **How far it goes
-   as you**, find the **Mailboxes** card. It lists any mailbox already
+2. In the left menu, open **Handled**, then click the **Your email** card.
+   Right under **How far it goes as you**, find the **Mailboxes** card. It lists any mailbox already
    connected, the default first.
 3. Click **Add Microsoft account**.
 4. Optionally type a **Name** (for example `Acme`). Leave **Include its

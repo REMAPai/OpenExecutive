@@ -1,6 +1,6 @@
 "use client";
 
-// REMAP: Settings → Act as me → Mailboxes. Every mailbox of the signed-in
+// REMAP: Handled → Your email → Mailboxes. Every mailbox of the signed-in
 // person (Microsoft 365, across tenants; a Gmail one connected from the
 // terminal is listed too), the default first: add one with a Microsoft
 // sign-in code, make one the default, rename, reconnect or remove one.
