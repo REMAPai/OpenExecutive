@@ -7,8 +7,13 @@ never through the MCP gateway the model can reach. This mints the credential
 it uses: a Microsoft sign-in as you (device code: open the link it prints and
 type the code, from any browser), asking only for your profile and mail
 (read, write drafts, and send the drafts you approve), and writes one file
-named from a hash of your address. A person has one mailbox for Act as me:
-this replaces a Gmail file for the same address. With --calendar it also
+named from a hash of your address. REMAP: a person can have several
+mailboxes (several Microsoft 365 tenants): each run adds the mailbox you sign
+in to, or signs one you already connected in again; Settings → Act as me →
+Mailboxes does the same without a terminal, and picks the default. The first
+mailbox goes in the upstream file (<hash>.json, which also replaces a Gmail
+file for the same mailbox); each other one in <hash>.<mailbox hash>.json, and
+--label names it. With --calendar it also
 asks for your calendar (Calendars.ReadWrite), for Read my calendar: it reads
 your calendar, and answers a meeting invite as you when you tap Accept or
 Decline on its card (or accepts one on its own under Handle it for me).
@@ -96,14 +101,51 @@ def credential_payload(
     }
 
 
-def write_credential(directory: pathlib.Path, email: str, payload: dict[str, Any]) -> pathlib.Path:
+def target_path(directory: pathlib.Path, email: str, mailbox: str) -> pathlib.Path:
+    """REMAP: where this sign-in goes — must match delegation.mailboxes: the
+    upstream file when there is none yet or it holds this same mailbox, else
+    the mailbox's own file next to it (another mailbox is added, never
+    replaced)."""
+    legacy = directory / f"{email_key(email)}.json"
+    try:
+        held = json.loads(legacy.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return legacy
+    except (OSError, ValueError):
+        held = {}
+    address = (mailbox or email).strip().lower()
+    held_address = str(held.get("mailbox") or held.get("email") or "").strip().lower() if isinstance(held, dict) else ""
+    if held_address == address:
+        return legacy
+    return directory / f"{email_key(email)}.{email_key(address)}.json"
+
+
+def write_label(directory: pathlib.Path, email: str, mailbox: str, label: str) -> None:
+    """REMAP: name the mailbox in <hash>.mailboxes.json (no secrets) — the
+    format delegation.mailboxes reads."""
+    prefs = directory / f"{email_key(email)}.mailboxes.json"
+    try:
+        data = json.loads(prefs.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    labels = data.get("labels") if isinstance(data.get("labels"), dict) else {}
+    labels[email_key(mailbox or email)] = " ".join(label.split())[:40]
+    data.update({"version": 1, "labels": labels})
+    write_credential(directory, email, data, path=prefs)
+
+
+def write_credential(
+    directory: pathlib.Path, email: str, payload: dict[str, Any], *, path: pathlib.Path | None = None,
+) -> pathlib.Path:
     """Write the file with owner-only permissions (0700 directory, 0600 file)."""
     directory.mkdir(parents=True, exist_ok=True)
     os.chmod(directory, 0o700)
-    path = directory / f"{email_key(email)}.json"
+    path = path or directory / f"{email_key(email)}.json"
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=f".{path.name}.", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2)
+    os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     os.chmod(path, 0o600)
     return path
@@ -174,6 +216,7 @@ def _sign_in(tenant: str, client_id: str, scope: str = SCOPE) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--email", required=True, help="Your own Outlook address (as on your People entry)")
+    parser.add_argument("--label", default="", help="A name for this mailbox, e.g. Acme (several mailboxes)")
     parser.add_argument("--calendar", action="store_true", help="Also allow your calendar: read it, and answer invites you accept or decline (Read my calendar)")
     args = parser.parse_args()
     graph_scopes = (*GRAPH_SCOPES, CALENDAR_SCOPE) if args.calendar else GRAPH_SCOPES
@@ -207,10 +250,13 @@ def main() -> int:
     directory = pathlib.Path(
         os.environ.get("DELEGATION_GOOGLE_CREDENTIALS_DIR") or pathlib.Path.cwd() / "delegation-credentials"
     )
-    path = write_credential(
-        directory, email,
-        credential_payload(email, refresh_token, client_id, stored_tenant, personal=personal, graph_scopes=graph_scopes, mailbox=opened),
+    payload = credential_payload(
+        email, refresh_token, client_id, stored_tenant, personal=personal, graph_scopes=graph_scopes, mailbox=opened,
     )
+    payload["connected_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    path = write_credential(directory, email, payload, path=target_path(directory, email, opened))
+    if args.label.strip():
+        write_label(directory, email, opened, args.label)
     print(f"Saved {path}")
     print("Copy it into the API's DELEGATION_GOOGLE_CREDENTIALS_DIR (Docker: /data/delegation_google/),")
     print("then open Delegate → Act as me. Do not commit it.")
