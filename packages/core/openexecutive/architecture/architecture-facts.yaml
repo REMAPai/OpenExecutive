@@ -12375,10 +12375,11 @@ delegation:
     methods, return types and errors as DelegateGmail (a unit test compares
     the method sets), so every caller is unchanged; gmail.gmail_for picks it
     when the person's credential file says "provider": "microsoft"
-    (gmail.credential_provider). One file per person either way: a person
-    has one mailbox for Act as me, and each loader ignores the other kind.
-    Why one file: everything that stores or checks a person's sign-in
-    already names one path per person.
+    (gmail.credential_provider). One file per person either way upstream:
+    each loader ignores the other kind. Why one file: everything that stores
+    or checks a person's sign-in already names one path per person. REMAP:
+    a person may now add more mailboxes beside it (several_mailboxes below),
+    reached through that same one path by a scope.
     scripts/connect-own-outlook.py mints it: device-code sign-in on the
     Executive's own Entra app (MS365_MCP_CLIENT_ID, MS365_MCP_TENANT_ID,
     default common), delegated User.Read, Mail.ReadWrite, Mail.Send and
@@ -12426,6 +12427,63 @@ delegation:
     (outlook.office.com/mail, or outlook.live.com/mail/0 for a personal
     account); MAILBOX_LINK_PREFIXES is what the chat chip and the reply
     cards (ui lib/replyCards.ts, a test compares them) will link to.
+  several_mailboxes: |
+    REMAP (delegation.mailboxes, delegation.ms_device_login,
+    orchestrator.mailbox_scope, api/routes/mailboxes.py). Brian runs three
+    businesses, each its own Microsoft 365 tenant: Act as me reads, drafts
+    and sends in every mailbox of a person, with one default.
+    Storage, all in DELEGATION_GOOGLE_CREDENTIALS_DIR: the upstream
+    <hash(person)>.json is listed untouched as the first mailbox and the
+    default (a rollback to upstream still reads it); each other one is
+    <hash(person)>.<hash(mailbox)>.json (same v1 format, mailbox always set,
+    plus connected_at); <hash(person)>.mailboxes.json holds the default id
+    and labels, never a token, so a rename never races a token rotation.
+    Atomic writes, 0600 in 0700. Default: the prefs file's, else the
+    upstream file's, else the earliest connected; removing it promotes the
+    next.
+    Why a scope, not new paths: every reader resolves "the" mailbox through
+    gmail.credential_path / gmail_for / gmail_status. A ContextVar
+    (mailboxes.using, token-reset) names one mailbox and those three follow
+    it, so load_credential, mailbox_of, credential_provider, the status
+    memo and sign-in notices (key person#<id>; the upstream file keeps the
+    bare address) become per mailbox with small # REMAP hooks.
+    DelegateOutlook pins its file when made and refreshes at that file's
+    tenant, so a client never drifts into another mailbox.
+    Unscoped with 2+, gmail_for returns MultiMailbox: list reads merge and
+    tag account; by-id reads and draft writes route to the mailbox holding
+    the id; a new draft goes to the default or a named one. Invariant: it
+    has no send_draft — every send is a pinned single client, so a send
+    can never cross mailboxes (the send/delete pin tests list who may
+    call them).
+    Records carry their mailbox: reply/invite card payload "mailbox", chat
+    drafts in delegation_draft_mailboxes; every action on a record runs in
+    its scope (card_scoped, card_id_scoped, row_scoped, thread_scoped). An
+    unstamped record (made before) belongs to the upstream file's mailbox,
+    never to whatever the default is now.
+    Inbox watcher: scan_each runs the upstream scan per mailbox in its
+    scope; health per mailbox in delegation_mailbox_watch (overlay_watch /
+    divert_watch), open_cards filtered to the scope so reconcile never
+    closes another mailbox's card as thread_gone; the person row holds a
+    summary (a back-off only while every mailbox backs off).
+    Calendar: events_for widens to every granted calendar; invites.clashes
+    is strict (any unread calendar -> None -> Handle it for me waits).
+    Booking stays on the Executive's calendar; decisions._book logs an
+    advisory clash with the principal's calendars (principal_busy).
+    Connect from Settings: device code on MS365_MCP_CLIENT_ID (public
+    client flows on) at DELEGATION_MS_AUTHORITY (default organizations; not
+    MS365_MCP_TENANT_ID, which may pin the Executive's own tenant); tid
+    from the id token is stored and refreshed against. Pending state in
+    memory only (one uvicorn worker), one per person, device code never
+    returned/logged/written and cleared when spent; the Executive's own
+    address is refused; a reconnect must open the same mailbox. Routes are
+    the caller's own only (_signed_caller: add / reconnect / default need a
+    signed sign-in; rename / remove / cancel only narrow), never model
+    tools; the gateway's MCP login-tool block is untouched.
+    Chat: mailbox_scope gives listing tools and ghostwrite_email an
+    optional static `account` input (copies of the schemas in
+    DELEGATION_TOOLS; cached tool block unchanged) and scopes a tool on one
+    thread/message to its mailbox after _open_mailbox made the turn
+    private.
   privacy: |
     From the moment ghostwrite_email sets touched_mail,
     people_tools.audit_row_private_to_principal answers True, so every row

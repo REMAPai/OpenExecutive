@@ -361,8 +361,19 @@ For an Outlook mailbox (work, school or personal), run
 it is single-tenant). It prints a code to enter at Microsoft's sign-in page,
 from any browser, and writes the same kind of file, which goes in the same
 directory. The app needs public client flows on and the delegated Graph
-permissions `User.Read`, `Mail.ReadWrite` and `Mail.Send`. A person has one
-mailbox for Act as me: connecting the other kind replaces the file.
+permissions `User.Read`, `Mail.ReadWrite` and `Mail.Send`. The first mailbox
+goes in the person's own file, and connecting the other kind for the same
+mailbox replaces it.
+
+**Several mailboxes (Remap).** A person can connect more Microsoft 365
+mailboxes, across tenants, with **Add Microsoft account** in Delegate → Act as
+me → Mailboxes (no terminal; it needs signed sign-ins on a server), or by
+running the script again: each one is added beside the first, never replacing
+it, and one is the default for new email. Replies go from the mailbox the
+email reached. The app must be multi-tenant, and each tenant's admin approves
+it once; `DELEGATION_MS_AUTHORITY` (default `organizations`) sets where the
+sign-in happens. Nothing else changes on the volume: the files stay in
+`/data/delegation_google`. See `docs/remap/multi-microsoft-setup.md`.
 The address is checked against Microsoft's directory, never the mail itself:
 a personal account that signs in with another address (a Gmail one, say) and
 has no Outlook address of its own on file is matched by that sign-in address,
