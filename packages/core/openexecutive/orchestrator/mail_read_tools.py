@@ -48,6 +48,8 @@ from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from openexecutive.orchestrator.mailbox_scope import account_of  # REMAP: several own mailboxes
+
 logger = logging.getLogger(__name__)
 
 SEARCH_MY_EMAIL = "search_my_email"
@@ -447,6 +449,7 @@ async def _recent_inbox(mailbox: Any, days: int, limit: int) -> list[tuple[dict[
                 "subject": one_line(m.subject, 160),
                 "from": one_line(_sender(m), 160),
                 "date": one_line(m.date or m.received_at, 60),
+                **account_of(m),  # REMAP: which of several mailboxes
             },
             _verified(m.from_addr, m.sender_authenticated),
         )
@@ -479,6 +482,7 @@ async def handle_search_my_email(tool_input: dict[str, Any]) -> str:
                         "subject": one_line(t.subject, 160),
                         "from": one_line(t.sender, 160),
                         "date": one_line(t.date, 60),
+                        **account_of(t),  # REMAP: which of several mailboxes
                     },
                     _verified(t.sender, getattr(t, "sender_authenticated", False)),
                 )
@@ -761,6 +765,7 @@ async def handle_my_email_awaiting_reply(tool_input: dict[str, Any]) -> str:
                 "to": going[:5],
                 "sent": sent_at.date().isoformat(),
                 "days_waiting": (now - sent_at).days,
+                **account_of(sent),  # REMAP: which of several mailboxes
             })
         if not waiting:
             return json.dumps({
@@ -1012,6 +1017,7 @@ async def handle_my_calendar(tool_input: dict[str, Any]) -> str:
                 **({"organizer": one_line(e.organizer, 160)} if e.organizer else {}),
                 **({"attendees": [one_line(a, 120) for a in e.attendees]} if e.attendees else {}),
                 **({"their_answer": e.response} if e.response else {}),
+                **account_of(e),  # REMAP: which of several calendars
             }
             for e in found
         ]

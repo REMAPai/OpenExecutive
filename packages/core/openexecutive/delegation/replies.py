@@ -88,6 +88,9 @@ class ReplyCard:
     executive_name: str = ""
     # Undo can take back the last change they asked for (card_drafts.undo).
     can_undo: bool = False
+    # REMAP: the mailbox it came to, with several (delegation.mailboxes.label_cards).
+    account_label: str = ""
+    account_address: str = ""
 
 
 def _strings(value: Any) -> list[str]:
@@ -161,7 +164,7 @@ def cards(person: Any) -> list[ReplyCard]:
             executive_name=send_from.executive_name(),
             can_undo=card_drafts.can_undo(payload),
         ))
-    return out
+    return mailboxes.label_cards(email, out, open_)  # REMAP: the mailbox each came to
 
 
 @mailboxes.card_scoped  # REMAP: in the scope of the mailbox it came from

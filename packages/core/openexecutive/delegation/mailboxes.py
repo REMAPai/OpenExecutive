@@ -65,6 +65,7 @@ from openexecutive.utils import db
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+C = TypeVar("C")
 
 PREFS_NAME = "mailboxes"
 PREFS_VERSION = 1
@@ -507,6 +508,39 @@ def card_id_scoped(fn: F) -> F:
     return wrapper  # type: ignore[return-value]
 
 
+def label_cards(email: str, cards: list[C], instances: list[Any]) -> list[C]:
+    """Reply or invite cards (``replies.cards``, ``invites.cards``) with the
+    mailbox each came to: ``account_label`` / ``account_address``, and its
+    "open in Outlook" link and mailbox name from that mailbox. As they were
+    with one mailbox or none."""
+    from openexecutive.delegation.gmail import mailbox_link
+
+    person = normalize_email(email)
+    found = accounts(person) if person else []
+    if len(found) < 2:
+        return cards
+    by_id = {getattr(i, "id", None): i for i in instances}
+    out: list[C] = []
+    for card in cards:
+        instance = by_id.get(getattr(card, "decision_id", None))
+        account = record_id(person, _card_payload(instance)) if instance is not None else None
+        box = next((b for b in found if b.id == account), None)
+        if box is None:
+            out.append(card)
+            continue
+        changes: dict[str, Any] = {"account_label": box.label, "account_address": box.address}
+        if getattr(card, "gmail_link", ""):
+            with using(person, box.id):
+                changes["gmail_link"] = mailbox_link(
+                    person, thread_id=getattr(card, "thread_id", "") or None,
+                    draft_id=getattr(card, "draft_id", "") or None,
+                )
+        if getattr(card, "mailbox", None) in ("Outlook", "Gmail"):
+            changes["mailbox"] = "Outlook" if box.provider == "microsoft" else "Gmail"
+        out.append(replace(card, **changes))  # type: ignore[type-var]
+    return out
+
+
 def _drafts_db(db_path: Path | None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db.company_path(db_path)))
     conn.execute(
@@ -865,6 +899,15 @@ class MultiMailbox:
             self._remember(box, ident)
             return box, result
         raise GmailNotFound("not in any of their mailboxes")
+
+    async def locate(self, ident: str, *, message: bool = False) -> Mailbox:
+        """The mailbox that holds a thread (or, with ``message``, a message);
+        ``GmailNotFound`` when none does."""
+        call: Callable[[Any], Awaitable[Any]] = (
+            (lambda c: c.get_message(ident)) if message else (lambda c: c.get_thread(ident))
+        )
+        box, _found = await self._route(ident, call)
+        return box
 
     async def _draft_owner(self, draft_id: str) -> Mailbox | None:
         try:

@@ -466,6 +466,9 @@ class ReplyCardOut(BaseModel):
     executive_name: str = ""
     # Undo can take back the last change they asked for (POST .../undo).
     can_undo: bool = False
+    # REMAP: the mailbox it came to, with several ("" with one).
+    account_label: str = ""
+    account_address: str = ""
 
 
 class RepliesOut(BaseModel):
@@ -566,6 +569,9 @@ class InviteCardOut(BaseModel):
     # Why Handle it for me left it for them, in words ("" when it was off).
     waited_because: str
     connect_command: str
+    # REMAP: the mailbox it came to, with several ("" with one).
+    account_label: str = ""
+    account_address: str = ""
 
 
 class InviteCardsOut(BaseModel):

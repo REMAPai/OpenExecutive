@@ -121,6 +121,9 @@ class InviteCard:
     # Why it didn't accept on its own (Handle it for me on), in words.
     waited_because: str = ""
     connect_command: str = ""
+    # REMAP: the mailbox it came to, with several (delegation.mailboxes.label_cards).
+    account_label: str = ""
+    account_address: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -320,7 +323,7 @@ def cards(person: Any, *, now: datetime | None = None) -> list[InviteCard]:
             waited_because=handle_it.REASONS.get(str(payload.get("handle_it_reason") or ""), ""),
             connect_command=str(payload.get("connect_command") or ""),
         ))
-    return out
+    return mailboxes.label_cards(person.email or "", out, open_cards(person.id))  # REMAP: the mailbox each came to
 
 
 def reconcile(person_id: int, *, now: datetime) -> int:
